@@ -1,82 +1,51 @@
-# @ithie/useForm
+# @ithie/use-form
 
-**A decoupled and reactive Vue 3 Composable for form and field state management, featuring component-level validation.**
+**A tiny, decoupled and reactive Vue 3 composable for form and field state management, featuring component-level validation.**
 
-This composable provides an efficient, key-based state system that allows individual input components to register and validate their fields. The form state is created implicitly upon the first field registration, simplifying integration into component trees.
+Input components register their fields by a shared `formKey`. No parent form component, no provide/inject wiring, no schema: any component that knows the key can read the form's state. About 1 kB gzipped, no runtime dependencies besides Vue. SSR-safe out of the box.
 
 ## Features
 
-- **Decoupled Field Registration:** Fields are registered by individual input components (initField), enabling deep component nesting.
-- **Implicit Form Creation:** The central form state is automatically created when the first field uses a unique formKey, requiring no explicit initialisation in a parent container.
-- **Centralized State Access:** Global form status (isValid, isDirty, etc.) is tracked centrally via the unique formKey.
-- **Custom Validation Logic:** Easy integration of simple validation functions that return an error message (string) on failure.
+- **Decoupled Field Registration:** Fields are registered by the input components themselves (`initField`), however deeply they are nested.
+- **Implicit Form Creation:** The form is created on first use of a `formKey`, no explicit initialisation in a parent container required.
+- **Centralized State Access:** Validity and data of a form are available anywhere via its `formKey`.
+- **Errors only after interaction:** Fields are validated all the time, but an error is only shown once the field was changed, or when `validateAll()` is called (e.g. on submit).
+- **Custom Validation Logic:** Plain functions that return an error message on failure.
+- **Cross-field Validation:** Validations can read other fields of the form (e.g. "repeat password") and re-run when those change.
+- **SSR-safe:** On the server every app instance (i.e. every request) gets its own form state, without any setup.
 
 ## Installation
 
-Install the package using your preferred package manager:
-
-```Bash
+```bash
 # With npm
-npm install @ithie/useForm
+npm install @ithie/use-form
 
 # With yarn
-yarn add @ithie/useForm
+yarn add @ithie/use-form
 ```
 
 ## Usage
 
-The @ithie/useForm composable is designed to be used by calling it with a unique key, then registering fields within your input components.
-
 ### 1. Input Component (MyInputField.vue)
 
-Each individual input component uses the same formKey to register itself. If the form for that key doesn't exist, it's created implicitly here.
+Each input component registers itself as a field of the form named by its `formKey` prop. If the form does not exist yet, it is created implicitly.
 
-```typescript
-<script setup>
-import { useForm } from '@ithie/useForm';
-import { defineProps } from 'vue';
+```vue
+<script setup lang="ts">
+import { useField, type FieldProps } from '@ithie/use-form'
 
-const props = defineProps({
-formKey: { type: String, required: true },
-fieldName: { type: String, required: true },
-initialValue: { type: String, default: '' },
-});
+// formKey, name, value and validations come from FieldProps; add your own props as needed.
+const props = defineProps<FieldProps<string> & { label: string }>()
 
-// 1. Retrieves the form manager instance for the key (creates it if it doesn't exist)
-const { initField } = useForm(props.formKey);
-
-// 2. Registers the field and its validations within the form
-const field = initField({
-  name: props.fieldName,
-  value: props.initialValue,
-  validations: [
-    (value) => {
-        if (!!value) {
-            return true
-        }
-        return "This field is required."
-    },
-    (value) => {
-        if (value.length <= 100) {
-            return true
-        }
-
-        return "Too many characters (max 100)."
-    }
-  ],
-});
+const { value, isValid, validationError } = useField(props, { default: '' })
 </script>
 
 <template>
   <div class="field-wrapper">
-    <label :for="fieldName">{{ fieldName }}:</label>
-    <input
-      type="text"
-      :id="fieldName"
-      v-model="field.value"
-    />
-    <p v-if="field.error" class="error-message">
-      {{ field.error }}
+    <label :for="name">{{ label }}</label>
+    <input :id="name" v-model="value" type="text" :aria-invalid="!isValid" />
+    <p v-if="validationError" class="error-message">
+      {{ validationError }}
     </p>
   </div>
 </template>
@@ -84,85 +53,141 @@ const field = initField({
 
 ### 2. Form Container (FormContainer.vue)
 
-The parent component uses useForm solely to gain access to the global validation state.
+The parent places the fields and uses the same `formKey` to access the form's state.
 
-```typescript
-<script setup>
-import { useForm } from '@ithie/useForm';
-import MyInputField from './MyInputField.vue';
+```vue
+<script setup lang="ts">
+import { useForm, type ValidationFunction } from '@ithie/use-form'
+import MyInputField from './MyInputField.vue'
 
-const formKey = 'userProfileForm';
+const formKey = 'userProfileForm'
 
-const { isValid, getFormData } = useForm(formKey);
+const required: ValidationFunction<string> = (value) => (value ? '' : 'This field is required.')
+const maxLength =
+  (max: number): ValidationFunction<string> =>
+  (value) =>
+    value.length <= max ? '' : `Too many characters (max ${max}).`
+
+const { isValid, getFormData, validateAll } = useForm(formKey)
 
 const handleSubmit = () => {
-  if (isValid.value) {
-    console.log('Form is valid.', getFormData());
-    // TODO: Send data...
-  } else {
-    console.log('Form is invalid.');
+  // Shows the errors of all fields, including the ones the user never touched.
+  if (validateAll()) {
+    console.log('Form is valid.', getFormData())
   }
-};
+}
 </script>
 
 <template>
   <form @submit.prevent="handleSubmit">
     <MyInputField
       :form-key="formKey"
-      field-name="username"
-      initial-value="JohnDoe"
+      name="username"
+      label="Username"
+      value="JohnDoe"
+      :validations="[required, maxLength(100)]"
     />
+    <MyInputField :form-key="formKey" name="email" label="E-Mail" :validations="[required]" />
 
-    <MyInputField
-      :form-key="formKey"
-      field-name="email"
-      initial-value=""
-    />
-
-    <button type="submit" :disabled="!isValid">
-      Submit Profile (Valid: {{ isValid }})
-    </button>
+    <button type="submit">Submit Profile (Valid: {{ isValid }})</button>
   </form>
 </template>
 ```
 
 ## API Reference
 
-### `useForm(key: string)`
+### `useForm(formKey: string)`
 
-Retrieves the central form manager instance for a given unique key. If no fields have been registered yet, this call ensures the state is accessible to the parent component.
+Returns the form for the given key and creates it if it does not exist yet. Call it in `setup()`, like any composable.
 
-| Parameter | Type   | Description                                |
-| --------- | ------ | ------------------------------------------ |
-| key       | string | A unique identifier for the form instance. |
+| Parameter | Type   | Description                       |
+| --------- | ------ | --------------------------------- |
+| formKey   | string | A unique identifier for the form. |
 
-**_Returns:_**
+**Returns:**
 
-- `isValid`: ComputedRef providing the validation results over alle fields of the form
-- `getFormData()`: Function to return the key/value pairs of the form.
+| Property                | Type                               | Description                                                                                                   |
+| ----------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `isValid`               | `Readonly<Ref<boolean>>`           | `true` if every registered field holds a valid value, whether touched or not. A form without fields is valid. |
+| `initField(options)`    | function                           | Registers a field, see below.                                                                                 |
+| `getFormData()`         | `() => Record<string, unknown>`    | Returns a plain snapshot of all values, keyed by field name.                                                  |
+| `setValue(name, value)` | `(name: string, value: T) => void` | Sets the value of a registered field. Counts as a change, so its error becomes visible.                       |
+| `validateAll()`         | `() => boolean`                    | Shows the errors of all fields, including untouched ones, and returns `isValid`. Use it on submit.            |
 
-### `initField(options: IFieldData)`
+### `useField(props: FieldProps<T>, options: { default: T })`
 
-Called within an input component's `setup` block to register the field. If the form instance does not yet exist for the given key, it is created implicitly by this call.
+Registers an input component as a field, straight from its props. Shorthand for `useForm(props.formKey).initField({ name, value, validations })`.
 
-| Parameter   | Type          | Description                                   |
-| ----------- | ------------- | --------------------------------------------- |
-| name        | string        | The unique name of the field within the form. |
-| value       | any           | The initial value of the field.               |
-| validations | ValidatorFn[] | An array of validation functions.             |
+| Prop          | Type                                 | Description                                      |
+| ------------- | ------------------------------------ | ------------------------------------------------ |
+| `formKey`     | string                               | Key of the form the field belongs to.            |
+| `name`        | string                               | The unique name of the field within the form.    |
+| `value`       | T (optional)                         | The initial value; `options.default` if not set. |
+| `validations` | `ValidationFunction<T>[]` (optional) | Validation functions, run in order.              |
 
-**_Returns:_**
+Use `defineProps<FieldProps<T>>()` (Vue 3.3+), optionally combined with your own props: `defineProps<FieldProps<string> & { label: string }>()`. `name`, `formKey` and `validations` are read once, when the field registers.
 
-- `Ref<FieldState>`: A reactive reference to the field's data (value, error, isValid, isDirty).
+**Returns:** the same as `initField()`.
 
-### Validator Function Structure (ValidatorFn)
+### `initField(options: InitFieldData<T>)`
 
-A validation function takes the current field value and returns either a string or a falsy value:
+Registers a field in the form. Use it instead of `useField()` if a component registers several fields, or if its props don't follow `FieldProps`. Call it in `setup()`; the field is removed from the form again when the component unmounts.
 
-| Return Value | Interpretation                                     |  Example             |
-| ------------ | -------------------------------------------------- | -------------------- |
-| string       | Validation Fails. The string is the error message. | "Field is required." |
-| falsy value  |  Validation Succeeds.                              | false, null, 0, ""   |
+| Parameter   | Type                      | Description                                   |
+| ----------- | ------------------------- | --------------------------------------------- |
+| name        | string                    | The unique name of the field within the form. |
+| value       | T                         | The initial value of the field.               |
+| validations | `ValidationFunction<T>[]` | Optional validation functions, run in order.  |
+
+**Returns:** an object of refs (destructure it to use them in the template):
+
+| Property          | Type                     | Description                                                                              |
+| ----------------- | ------------------------ | ---------------------------------------------------------------------------------------- |
+| `value`           | `Ref<T>`                 | The field's value, ready for `v-model`.                                                  |
+| `isValid`         | `Readonly<Ref<boolean>>` | `false` only if the field was changed (or `validateAll()` ran) and its value is invalid. |
+| `validationError` | `Readonly<Ref<string>>`  | The message of the first failing validation, empty until then.                           |
+
+### Validation function (`ValidationFunction<T>`)
+
+```ts
+type ValidationFunction<T> = (value: T, form: FormValues) => string | false | null | undefined
+```
+
+A validation function takes the current value and returns an error message, or a falsy value if the value is valid. Validations run in order; the first error wins.
+
+| Return Value | Interpretation                                     | Example                            |
+| ------------ | -------------------------------------------------- | ---------------------------------- |
+| string       | Validation fails. The string is the error message. | `'Field is required.'`             |
+| falsy value  | Validation succeeds.                               | `''`, `null`, `undefined`, `false` |
+
+### Cross-field validation
+
+The second argument, `form`, gives read access to the values of all fields of the form, keyed by field name. A validation re-runs automatically whenever one of the fields it reads changes, and only then.
+
+```ts
+// "Repeat password" has to match "password"
+initField({
+  name: 'passwordRepeat',
+  value: '',
+  validations: [(value, form) => (value === form.password ? '' : 'Passwords do not match.')]
+})
+
+// Zip code is only required for Germany
+initField({
+  name: 'zip',
+  value: '',
+  validations: [(value, form) => (form.country === 'DE' && !value ? 'Zip code is required.' : '')]
+})
+```
+
+- `form` is read-only; use `setValue()` to change other fields.
+- A field that is not registered (yet) reads as `undefined`. Once it registers, dependent validations re-run.
+- As everywhere, the error of a field only shows once that field was changed or `validateAll()` ran. The form's `isValid` reflects the dependency immediately.
+
+## Notes
+
+- **Form keys are global on the client.** Two instances of the same form component with the same `formKey` share their state. Use distinct keys (e.g. include an id) if a form can appear more than once on a page.
+- **SSR:** On the server, the form state is bound to the app instance, so requests never share it. `useForm()` has to be called synchronously in `setup()` there, i.e. before the first `await` of an async `setup()`; otherwise it throws.
 
 ## Contributing
 

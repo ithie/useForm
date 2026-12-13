@@ -5,22 +5,32 @@ on:
     - cron: '0 3 * * *'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   publish-nightly:
-    if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
 
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+    permissions:
+      contents: read
+      id-token: write # npm provenance
 
+    steps:
+      # Scheduled runs always start on the default branch (main), so check out develop explicitly.
+      - name: Checkout Code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: develop
+          fetch-depth: 0
+          persist-credentials: false
+
+      # No dependency cache in publishing workflows: a poisoned cache must never reach a job that can publish.
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20.x
-          cache: 'npm'
+          registry-url: 'https://registry.npmjs.org'
 
       - name: Install Dependencies (NPM CI)
         run: npm ci
@@ -29,12 +39,12 @@ jobs:
         run: npm run quality:gate
 
       - name: Run Build
-        run: npm run build
+        run: npm run build:package
 
       - name: Calculate Nightly Version
         id: version
         run: |
-          # Generiert eine eindeutige Nightly-Version (z.B. 0.0.1-nightly.20251104)
+          # Generates a unique nightly version, e.g. 0.0.1-nightly.20251104
           DATE=$(date +%Y%m%d)
           BASE_VERSION=$(node -p "require('./package.json').version")
           NIGHTLY_VERSION="${BASE_VERSION}-nightly.${DATE}"
@@ -43,14 +53,7 @@ jobs:
       - name: Update package.json to Nightly Version
         run: npm version ${{ steps.version.outputs.nightly_version }} --no-git-tag-version
 
-      - name: Authenticate and Publish to NPM
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20.x
-          registry-url: 'https://registry.npmjs.org'
-          token: ${{ secrets.NPM_TOKEN }}
-
       - name: Publish to NPM (as 'next' tag)
-        run: npm publish --access public --tag next
+        run: npm publish --access public --tag next --provenance
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

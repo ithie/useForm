@@ -1,23 +1,39 @@
 import { computed } from 'vue'
-import { UseFormData } from './types'
+import { getForm, getFormStore } from './formStore'
 import useInitField from './composables/useInitField/useInitField'
-import formStore, { initForm } from './formStore'
+import { UseFormData } from './types/UseFormData'
 
-export const useForm = (formKey: string): UseFormData => {
-  initForm(formKey)
+export default (formKey: string): UseFormData => {
+  const form = getForm(getFormStore(), formKey)
 
-  const initField = useInitField(formKey)
+  const isValid = computed(() =>
+    Object.values(form.fields).every((field) => field.isValueValid.value)
+  )
+
   return {
-    initField,
-    /**
-     * Evaluates the isValid-state of every field registered to the current formKey.
-     *
-     * @returns ComputedRef<boolean>
-     */
-    isValid: computed(() => {
-      const currentForm = formStore[formKey]!.value
+    isValid,
 
-      return Object.keys(currentForm).every((fieldKey) => currentForm[fieldKey].isValid.value)
-    })
+    initField: useInitField(form),
+
+    getFormData: () =>
+      Object.fromEntries(
+        Object.entries(form.fields).map(([name, field]) => [name, field.value.value])
+      ),
+
+    setValue: <T>(name: string, value: T): void => {
+      const field = form.fields[name]
+
+      if (field) {
+        field.value.value = value
+      }
+    },
+
+    validateAll: () => {
+      Object.values(form.fields).forEach((field) => {
+        field.isTouched.value = true
+      })
+
+      return isValid.value
+    }
   }
 }

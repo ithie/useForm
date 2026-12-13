@@ -1,64 +1,90 @@
-// validateField.test.ts
-
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import evaluteIsValid from './evaluateIsValid'
-import IFieldData from '@/types/IFieldData'
+import evaluateIsValid from './evaluateIsValid'
 import { ValidationFunction } from '@/types/ValidationFunction'
 
-const successfulValidator = vi.fn(() => null) as unknown as ValidationFunction<string>
-const minLengthValidator = vi.fn((value: string) =>
-  value.length < 5 ? 'Value is too short' : null
-) as unknown as ValidationFunction<string>
-const alwaysFailsValidator = vi.fn(() => 'Mandatory error')
+const successfulValidator = vi.fn<ValidationFunction<string>>(() => null)
+const minLengthValidator = vi.fn<ValidationFunction<string>>((value) =>
+  value.length < 5 ? 'Value is too short' : ''
+)
+const alwaysFailsValidator = vi.fn<ValidationFunction<string>>(() => 'Mandatory error')
 
 beforeEach(() => {
   vi.clearAllMocks()
 })
 
-describe('evaluteIsValid', () => {
-  it('should return [true, ""] when all validations pass', () => {
-    const fieldData = {
-      value: 'LongEnoughValue',
-      validations: [successfulValidator, minLengthValidator]
-    } as IFieldData<string>
+describe('evaluateIsValid', () => {
+  it('should return [true, ""] without validations', () => {
+    expect(evaluateIsValid({ value: 'anything' })).toEqual([true, ''])
+  })
 
-    expect(evaluteIsValid<string>(fieldData)).toEqual([true, ''])
+  it('should return [true, ""] when all validations pass', () => {
+    expect(
+      evaluateIsValid({
+        value: 'LongEnoughValue',
+        validations: [successfulValidator, minLengthValidator]
+      })
+    ).toEqual([true, ''])
 
     expect(successfulValidator).toHaveBeenCalledOnce()
     expect(minLengthValidator).toHaveBeenCalledOnce()
   })
 
-  it('should return [false, errorMessage] for a single failing rule', () => {
-    const fieldData = {
-      value: 'four',
-      validations: [successfulValidator, minLengthValidator]
-    } as IFieldData<string>
+  it('should treat every falsy return value as success', () => {
+    const validations: ValidationFunction<string>[] = [
+      () => '',
+      () => null,
+      () => undefined,
+      () => false
+    ]
 
-    expect(evaluteIsValid<string>(fieldData)).toEqual([false, 'Value is too short'])
+    expect(evaluateIsValid({ value: 'x', validations })).toEqual([true, ''])
+  })
+
+  it('should return [false, errorMessage] for a single failing rule', () => {
+    expect(
+      evaluateIsValid({
+        value: 'four',
+        validations: [successfulValidator, minLengthValidator]
+      })
+    ).toEqual([false, 'Value is too short'])
   })
 
   it('should short-circuit and return the error of the first failing validator', () => {
-    const fieldData = {
-      value: 'ignoredValue',
-      validations: [alwaysFailsValidator, minLengthValidator]
-    } as IFieldData<string>
-
-    expect(evaluteIsValid<string>(fieldData)).toEqual([false, 'Mandatory error'])
+    expect(
+      evaluateIsValid({
+        value: 'ignoredValue',
+        validations: [alwaysFailsValidator, minLengthValidator]
+      })
+    ).toEqual([false, 'Mandatory error'])
 
     expect(alwaysFailsValidator).toHaveBeenCalledOnce()
     expect(minLengthValidator).not.toHaveBeenCalled()
   })
 
+  it('should pass the form values to every validation', () => {
+    const formValues = { password: 'secret' }
+    const matchesPassword = vi.fn<ValidationFunction<string>>((value, form) =>
+      value === form.password ? '' : 'Passwords differ'
+    )
+
+    expect(
+      evaluateIsValid({ value: 'secret', validations: [matchesPassword], formValues })
+    ).toEqual([true, ''])
+    expect(matchesPassword).toHaveBeenCalledWith('secret', formValues)
+
+    expect(evaluateIsValid({ value: 'other', validations: [matchesPassword], formValues })).toEqual(
+      [false, 'Passwords differ']
+    )
+  })
+
   it('should handle non-string values (e.g., numbers)', () => {
-    const numberValidator = vi.fn((value: number) =>
-      value < 10 ? 'Must be greater than 10' : '>'
-    ) as ValidationFunction<number>
+    const numberValidator: ValidationFunction<number> = (value) =>
+      value < 10 ? 'Must be at least 10' : ''
 
-    const fieldData = {
-      value: 5,
-      validations: [numberValidator]
-    } as IFieldData<number>
-
-    expect(evaluteIsValid<number>(fieldData)).toEqual([false, 'Must be greater than 10'])
+    expect(evaluateIsValid({ value: 5, validations: [numberValidator] })).toEqual([
+      false,
+      'Must be at least 10'
+    ])
+    expect(evaluateIsValid({ value: 10, validations: [numberValidator] })).toEqual([true, ''])
   })
 })

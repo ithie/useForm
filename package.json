@@ -3,27 +3,28 @@
   "version": "0.0.1",
   "description": "A simple composable for vue3 to handle forms and the according data",
   "type": "module",
-  "main": "./dist/use-form.umd.js",
+  "main": "./dist/use-form.umd.cjs",
   "module": "./dist/use-form.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/use-form.js",
-      "require": "./dist/use-form.umd.js"
+      "require": "./dist/use-form.umd.cjs"
     }
   },
   "files": [
     "dist"
   ],
   "scripts": {
-    "dev": "vite",
-    "build": "vite build && vue-tsc --emitDeclarationOnly",
+    "dev:demo": "vite --config ./playground/vite.config.ts",
+    "build:package": "vite build && vue-tsc -p tsconfig.build.json",
     "check:duplication": "jscpd src",
     "lint": "eslint ./src --ext .vue,.js,.ts",
     "test": "vitest -c vitest.config.ts",
     "test:coverage": "vitest run --coverage -c vitest.config.ts",
-    "quality:gate": "npm run lint && npm run test:coverage && npm run check:duplication"
+    "type:check": "vue-tsc",
+    "quality:gate": "npm run lint && npm run test:coverage && npm run type:check && npm run check:duplication"
   },
   "keywords": [
     "vue",

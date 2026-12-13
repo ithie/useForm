@@ -1,88 +1,97 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-
-const mockWatch = vi.fn()
-
-const {
-  storeData,
-  mockInitForm,
-  evaluateIsValidMock,
-  mockRef,
-  mockOnUnmounted,
-  mockWatchStopHandle
-} = vi.hoisted(() => {
-  return {
-    mockRef: vi.fn((val) => ({ value: val, isMockRef: true })),
-    mockOnUnmounted: vi.fn(),
-    mockWatchStopHandle: vi.fn(),
-    evaluateIsValidMock: vi.fn(() => [true, '']),
-    storeData: {} as Record<string, FormDataRef | undefined>,
-    mockInitForm: vi.fn((formKey) => {
-      if (!storeData[formKey]) {
-        storeData[formKey] = mockRef({}) as unknown as FormDataRef
-      }
-    })
-  }
-})
-
-vi.mock('vue', () => ({
-  ref: mockRef,
-  computed: vi.fn((fn) => ({ value: fn() })),
-  onUnmounted: mockOnUnmounted,
-  watch: (source: unknown, cb: unknown) => {
-    mockWatch(source, cb)
-    return mockWatchStopHandle
-  }
-}))
-
-vi.mock('../../formStore', () => ({
-  initForm: mockInitForm,
-  default: storeData
-}))
-
-vi.mock('./utils/evaluateIsValid', () => ({
-  default: evaluateIsValidMock
-}))
+import { describe, it, expect } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { defineComponent, h, nextTick } from 'vue'
 
 import useInitField from './useInitField'
-import { FormDataRef } from '@/types/FormDataRef'
+import { createForm } from '../../formStore'
+import { InitiatedFieldData } from '@/types/InitiatedFieldData'
+
+const required = (value: string) => (value ? '' : 'Field is required')
 
 describe('useInitField', () => {
-  const TEST_FORM_KEY = 'ioForm'
+  it('should register the field in the form with its initial value', () => {
+    const form = createForm()
 
-  beforeEach(() => {
-    vi.clearAllMocks()
-    delete storeData[TEST_FORM_KEY]
+    const field = useInitField(form)({ name: 'username', value: 'JohnDoe' })
+
+    expect(field.value.value).toBe('JohnDoe')
+    expect(form.fields.username.value.value).toBe('JohnDoe')
   })
 
-  it('should call initForm and register field data with correct structure', () => {
-    const mockValidation = vi.fn()
+  it('should validate immediately but hide the error until the field is touched', () => {
+    const form = createForm()
 
-    const registerFieldFn = useInitField(TEST_FORM_KEY)
+    const field = useInitField(form)({ name: 'firstName', value: '', validations: [required] })
 
-    registerFieldFn({
-      name: 'username',
-      value: 'JohnDoe',
-      validations: [mockValidation]
+    expect(form.fields.firstName.isValueValid.value).toBe(false)
+    expect(field.isValid.value).toBe(true)
+    expect(field.validationError.value).toBe('')
+
+    field.value.value = ''
+
+    expect(field.isValid.value).toBe(false)
+    expect(field.validationError.value).toBe('Field is required')
+
+    field.value.value = 'Jane'
+
+    expect(field.isValid.value).toBe(true)
+    expect(field.validationError.value).toBe('')
+    expect(form.fields.firstName.isValueValid.value).toBe(true)
+  })
+
+  it('should keep the state of several fields of one component separate', () => {
+    const form = createForm()
+    const initField = useInitField(form)
+
+    const first = initField({ name: 'first', value: '', validations: [required] })
+    const second = initField({ name: 'second', value: 'ok', validations: [required] })
+
+    first.value.value = ''
+
+    expect(first.isValid.value).toBe(false)
+    expect(first.validationError.value).toBe('Field is required')
+    expect(second.isValid.value).toBe(true)
+    expect(second.validationError.value).toBe('')
+  })
+
+  it('should remove the field from the form on unmount', async () => {
+    const form = createForm()
+
+    const wrapper = mount(
+      defineComponent({
+        setup() {
+          useInitField(form)({ name: 'email', value: 'a@b.c' })
+          return () => h('div')
+        }
+      })
+    )
+
+    expect(form.fields.email).toBeDefined()
+
+    wrapper.unmount()
+    await nextTick()
+
+    expect(form.fields.email).toBeUndefined()
+  })
+
+  it('should not remove a newer field with the same name when the old one unmounts', async () => {
+    const form = createForm()
+    let latest: InitiatedFieldData<string> | undefined
+
+    const Field = defineComponent({
+      setup() {
+        latest = useInitField(form)({ name: 'email', value: 'a@b.c' })
+        return () => h('div')
+      }
     })
 
-    expect(mockInitForm).toHaveBeenCalledWith(TEST_FORM_KEY)
+    const oldWrapper = mount(Field)
+    mount(Field)
 
-    const formRef = storeData[TEST_FORM_KEY]
+    oldWrapper.unmount()
+    await nextTick()
 
-    expect(formRef!.value.username).toBeDefined()
-    expect(formRef!.value.username.value).toBe('JohnDoe')
-
-    expect(mockWatch).toHaveBeenCalledOnce()
-    expect(mockOnUnmounted).toHaveBeenCalledOnce()
-  })
-
-  it('should register watcher and ensure stop handle is called on unmount', () => {
-    const registerFieldFn = useInitField(TEST_FORM_KEY)
-    registerFieldFn({ name: 'email', value: 'a@b.c', validations: [vi.fn()] })
-
-    const unmountCallback = mockOnUnmounted.mock.calls[0][0]
-    unmountCallback()
-
-    expect(mockWatchStopHandle).toHaveBeenCalledOnce()
+    expect(form.fields.email).toBeDefined()
+    expect(form.fields.email.value).toBe(latest!.value)
   })
 })

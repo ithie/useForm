@@ -1,49 +1,94 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 
-const { mockRef } = vi.hoisted(() => {
-  return {
-    mockRef: vi.fn((val) => ({ value: val, isMock: true }))
-  }
+import { ref } from 'vue'
+
+import { createForm, getForm, getFormStore, resetClientStore } from './formStore'
+
+describe('formStore (client)', () => {
+  beforeEach(() => {
+    resetClientStore()
+  })
+
+  it('should return the same store on every call, also outside of setup()', () => {
+    expect(getFormStore()).toBe(getFormStore())
+  })
+
+  it('should create a form on first access and reuse it afterwards', () => {
+    const store = getFormStore()
+
+    const form = getForm(store, 'signupForm')
+
+    expect(form.fields).toEqual({})
+    expect(getForm(store, 'signupForm')).toBe(form)
+    expect(getForm(store, 'otherForm')).not.toBe(form)
+  })
+
+  it('should start with an empty store after a reset', () => {
+    getForm(getFormStore(), 'signupForm')
+
+    resetClientStore()
+
+    expect(getFormStore()).toEqual({})
+  })
 })
 
-vi.mock('vue', () => ({
-  ref: mockRef
-}))
+describe('form values', () => {
+  const createFilledForm = () => {
+    const form = createForm()
+    const entry = (value: unknown) => ({
+      value: ref(value),
+      isValueValid: ref(true),
+      isTouched: ref(false)
+    })
 
-import formStore, { initForm } from './formStore'
+    form.fields.firstName = entry('Jane')
+    form.fields.age = entry(42)
 
-describe('formStore', () => {
-  const TEST_KEY = 'signupForm'
+    return form
+  }
 
-  beforeEach(() => {
-    delete formStore[TEST_KEY]
-    vi.clearAllMocks()
+  it('should expose the current field values by name', () => {
+    const form = createFilledForm()
+
+    expect(form.values.firstName).toBe('Jane')
+    expect(form.values.age).toBe(42)
+    expect(form.values.unknown).toBeUndefined()
+
+    form.fields.firstName.value.value = 'John'
+
+    expect(form.values.firstName).toBe('John')
   })
 
-  it('should export an empty Record object by default', () => {
-    expect(typeof formStore).toBe('object')
-    expect(Object.keys(formStore).length).toBe(0)
+  it('should behave like a plain object for keys, spread and "in"', () => {
+    const form = createFilledForm()
+
+    expect(Object.keys(form.values)).toEqual(['firstName', 'age'])
+    expect({ ...form.values }).toEqual({ firstName: 'Jane', age: 42 })
+    expect('firstName' in form.values).toBe(true)
+    expect('unknown' in form.values).toBe(false)
+    expect(Object.getOwnPropertyDescriptor(form.values, 'unknown')).toBeUndefined()
+    expect((form.values as Record<symbol, unknown>)[Symbol.iterator]).toBeUndefined()
+    expect(Symbol.iterator in form.values).toBe(false)
   })
 
-  it('should initialize and register a new ref object for a unique formKey', () => {
-    initForm(TEST_KEY)
+  it('should ignore inherited names like "constructor"', () => {
+    const form = createFilledForm()
 
-    expect(mockRef).toHaveBeenCalledWith({})
-
-    expect(formStore[TEST_KEY]).toBeDefined()
-
-    expect((formStore[TEST_KEY]! as unknown as { isMock: boolean }).isMock).toBe(true)
+    expect(form.values.constructor).toBeUndefined()
+    expect(form.values.toString).toBeUndefined()
+    expect('toString' in form.values).toBe(false)
   })
 
-  it('should NOT call ref() again if the formKey already exists', () => {
-    initForm(TEST_KEY)
+  it('should be read-only', () => {
+    const form = createFilledForm()
+    const values = form.values as Record<string, unknown>
 
-    mockRef.mockClear()
-
-    initForm(TEST_KEY)
-
-    expect(mockRef).not.toHaveBeenCalled()
-
-    expect(formStore[TEST_KEY]).toBeDefined()
+    expect(() => {
+      values.firstName = 'John'
+    }).toThrow(/read-only/)
+    expect(() => {
+      delete values.firstName
+    }).toThrow(/read-only/)
+    expect(form.values.firstName).toBe('Jane')
   })
 })

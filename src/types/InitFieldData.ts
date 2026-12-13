@@ -1,3 +1,7 @@
-import IFieldData from './IFieldData'
+import { ValidationFunction } from './ValidationFunction'
 
-export type InitFieldData<T> = Omit<Omit<IFieldData<T>, 'isValid'>, 'validationError'>
+export type InitFieldData<T> = {
+  name: string
+  value: T
+  validations?: ValidationFunction<T>[]
+}

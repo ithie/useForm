@@ -1,21 +1,27 @@
-import IFieldData from '@/types/IFieldData'
+import { FormValues } from '../../../types/FormValues'
+import { ValidationFunction } from '../../../types/ValidationFunction'
 
-export default <T>({ validations, value }: IFieldData<T>): [boolean, string] => {
-  let isValid = true
-  let validationError = ''
-
-  if (!validations) {
-    return [isValid, validationError]
-  }
-  for (let i = 0; i < validations.length; i++) {
-    const errorMessage = validations[i](value as T)
+/**
+ * Runs the validations in order and stops at the first one returning an error message.
+ *
+ * @returns [isValid, errorMessage]
+ */
+export default <T>({
+  validations,
+  value,
+  formValues = {}
+}: {
+  validations?: ValidationFunction<T>[]
+  value: T
+  formValues?: FormValues
+}): [boolean, string] => {
+  for (const validate of validations ?? []) {
+    const errorMessage = validate(value, formValues)
 
     if (errorMessage) {
-      isValid = false
-      validationError = errorMessage
-      break
+      return [false, errorMessage]
     }
   }
 
-  return [isValid, validationError]
+  return [true, '']
 }
