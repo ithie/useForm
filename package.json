@@ -3,27 +3,28 @@
   "version": "0.0.1",
   "description": "A simple composable for vue3 to handle forms and the according data",
   "type": "module",
-  "main": "./dist/use-form.umd.js",
+  "main": "./dist/use-form.umd.cjs",
   "module": "./dist/use-form.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/use-form.js",
-      "require": "./dist/use-form.umd.js"
+      "require": "./dist/use-form.umd.cjs"
     }
   },
   "files": [
     "dist"
   ],
   "scripts": {
-    "dev": "vite",
-    "build": "vite build && vue-tsc --emitDeclarationOnly",
+    "dev:demo": "vite --config ./playground/vite.config.ts",
+    "build:package": "vite build && vue-tsc -p tsconfig.build.json",
     "check:duplication": "jscpd src",
     "lint": "eslint ./src --ext .vue,.js,.ts",
     "test": "vitest -c vitest.config.ts",
     "test:coverage": "vitest run --coverage -c vitest.config.ts",
-    "quality:gate": "npm run lint && npm run test:coverage && npm run check:duplication"
+    "type:check": "vue-tsc",
+    "quality:gate": "npm run lint && npm run test:coverage && npm run type:check && npm run check:duplication"
   },
   "keywords": [
     "vue",
@@ -51,10 +52,12 @@
     "@typescript-eslint/parser": "^8.46.3",
     "@vitejs/plugin-vue": "^5.0.5",
     "@vitest/coverage-v8": "^4.0.6",
+    "@vue/test-utils": "^2.4.6",
     "eslint": "^9.39.1",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-vue": "^10.5.1",
     "jscpd": "^4.0.5",
+    "jsdom": "^27.1.0",
     "typescript": "^5.5.2",
     "typescript-eslint": "^8.46.3",
     "vite": "^5.3.1",

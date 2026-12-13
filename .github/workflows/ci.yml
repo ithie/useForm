@@ -10,6 +10,11 @@ on:
       - main
       - develop
 
+# Read-only by default. Never switch PR builds to pull_request_target:
+# it runs fork code with access to the base repository (see TanStack incident, May 2026).
+permissions:
+  contents: read
+
 jobs:
   build_and_test:
     runs-on: ubuntu-latest
@@ -20,10 +25,12 @@ jobs:
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: ${{ matrix.node-version }}
           cache: 'npm'
@@ -34,8 +41,11 @@ jobs:
       - name: Run Quality:Gate
         run: npm run quality:gate
 
-      - name: Upload Build Artifact (für spätere Schritte/Releases)
-        uses: actions/upload-artifact@v4
+      - name: Run Build
+        run: npm run build:package
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dist-files
           path: dist/

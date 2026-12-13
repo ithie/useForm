@@ -5,45 +5,49 @@ on:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+*'
 
+permissions:
+  contents: read
+
 jobs:
   release:
     runs-on: ubuntu-latest
 
+    permissions:
+      contents: read
+      id-token: write # npm provenance
+
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
+      # No dependency cache in publishing workflows: a poisoned cache must never reach a job that can publish.
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20.x
-          cache: 'npm'
+          registry-url: 'https://registry.npmjs.org'
 
       - name: Install Dependencies (NPM CI)
         run: npm ci
 
+      - name: Run Quality:Gate
+        run: npm run quality:gate
+
       - name: Run Build
-        run: npm run build
+        run: npm run build:package
 
       - name: Set Package Version from Git Tag
-        id: version
         run: |
           VERSION=${GITHUB_REF#refs/tags/v}
           echo "Release Version: $VERSION"
 
-          # Aktualisiert die package.json auf die Tag-Version
-          npm version $VERSION --no-git-tag-version
-
-      - name: Authenticate and Publish to NPM
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20.x
-          registry-url: 'https://registry.npmjs.org'
-          token: ${{ secrets.NPM_TOKEN }}
+          # Updates package.json to the tag version
+          npm version "$VERSION" --no-git-tag-version
 
       - name: Publish to NPM
-        run: npm publish --access public
+        run: npm publish --access public --provenance
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
